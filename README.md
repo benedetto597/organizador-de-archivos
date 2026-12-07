@@ -364,7 +364,7 @@ sigue consistente; un archivo que ya se movió a mano se omite en lugar de falla
 
 ## Rendimiento medido
 
-Medido sobre el acervo real: 57.701 archivos, 280 GB, HDD de 1 TB por USB.
+Medido sobre el acervo personal del autor: 57.701 archivos, 280 GB, HDD de 1 TB por USB. Los datos no se publican por privacidad.
 
 | Operación | Costo por archivo |
 |---|---|
