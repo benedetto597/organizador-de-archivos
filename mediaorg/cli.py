@@ -42,20 +42,21 @@ _EPILOGO = f"""
 Ejemplos:
 
   # 1) Simulacion: calcula el plan y escribe el CSV, sin mover nada
-  python organizar.py "D:\\Fotos"
+  organizar "D:\\Fotos"
 
   # 2) Aplicar exactamente el plan revisado, sin repetir el hashing
-  python organizar.py "D:\\Fotos" --aplicar-plan "...\\plan-20260813-120000.csv" --ejecutar
+  organizar "D:\\Fotos" --aplicar-plan "...\\plan-20260813-120000.csv" --ejecutar
 
   # 3) Corrida directa (recalcula y mueve)
-  python organizar.py "D:\\Fotos" --ejecutar
+  organizar "D:\\Fotos" --ejecutar
 
   # 4) Otra carpeta, copiando en vez de mover, a un disco distinto
-  python organizar.py "D:\\Fotos" --destino "E:\\Ordenado" --copiar --ejecutar
+  organizar "D:\\Fotos" --destino "E:\\Ordenado" --copiar --ejecutar
 
   # 5) Revertir todo lo de una corrida
-  python organizar.py "D:\\Fotos" --deshacer "...\\manifiesto-20260813-120000.jsonl"
+  organizar "D:\\Fotos" --deshacer "...\\manifiesto-20260813-120000.jsonl"
 
+Sin instalar el paquete, sustituye `organizar` por `python organizar.py`.
 Los duplicados nunca se borran: se aislan en la carpeta {CARPETA_BORRAR}.
 """
 

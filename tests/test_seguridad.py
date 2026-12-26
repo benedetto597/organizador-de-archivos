@@ -8,6 +8,7 @@ manifiesto de reversion) y que por tanto no estan bajo el control del programa.
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path, PureWindowsPath
@@ -37,7 +38,7 @@ class ContencionDeRutas(unittest.TestCase):
 
     def test_normalizar_colapsa_los_puntos(self) -> None:
         self.assertEqual(
-            normalizar(Path(r"C:\medios\Fotos\..\..\otro")), Path(r"C:\otro")
+            normalizar(Path("medios") / "Fotos" / ".." / ".." / "otro"), Path("otro")
         )
 
 
@@ -71,12 +72,21 @@ class PlanCsvHostil(unittest.TestCase):
         self.assertIn("origen fuera de la raiz", plan.advertencias[0])
 
     def test_destino_con_puntos_dobles_se_descarta(self) -> None:
+        self._escribir("foto.jpg", "Fotos/../../fugado/x.jpg")
+        plan = leer_csv(self.csv, self.cfg)
+        self.assertEqual(plan.movimientos, [])
+        self.assertEqual(plan.descartados, 1)
+        self.assertIn("fuera del arbol", plan.advertencias[0])
+
+    @unittest.skipUnless(os.name == "nt", "solo aplica en Windows")
+    def test_destino_con_puntos_dobles_con_barra_invertida_se_descarta(self) -> None:
         self._escribir("foto.jpg", r"Fotos\..\..\fugado\x.jpg")
         plan = leer_csv(self.csv, self.cfg)
         self.assertEqual(plan.movimientos, [])
         self.assertEqual(plan.descartados, 1)
         self.assertIn("fuera del arbol", plan.advertencias[0])
 
+    @unittest.skipUnless(os.name == "nt", "en POSIX son nombres de archivo validos")
     def test_ruta_hibrida_de_windows_se_descarta(self) -> None:
         """`C:notas.txt` y `\\Windows\\x` no son absolutas ni relativas puras."""
         for hibrida in (r"C:notas.txt", r"\Windows\system32\x.jpg"):
