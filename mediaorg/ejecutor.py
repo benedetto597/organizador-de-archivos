@@ -281,6 +281,9 @@ def _copiar(origen: Path, destino: Path) -> None:
     destino_os = ruta_del_sistema(destino)
     if os.path.lexists(destino_os):
         raise ErrorDeEjecucion("el destino ya existe")
+    # Reserva el nombre en modo exclusivo: si otro lo creo tras la comprobacion,
+    # esto falla y `copy2` (que si sobreescribe) no llega a tocarlo.
+    open(destino_os, "xb").close()
     with _limpiar_si_falla(destino_os):
         shutil.copy2(origen_os, destino_os)
         if os.stat(origen_os).st_size != os.stat(destino_os).st_size:

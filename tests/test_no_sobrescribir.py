@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from mediaorg import ejecutor
-from mediaorg.config import Configuracion
+from mediaorg.config import Configuracion, ModoOperacion
 from mediaorg.ejecutor import ResumenEjecucion, deshacer, ejecutar_plan
 from mediaorg.planificador import MOTIVO_ORGANIZAR, Movimiento, Plan
 from mediaorg.rutas_seguras import ruta_del_sistema
@@ -60,7 +60,7 @@ class _Base(unittest.TestCase):
         self.destino.parent.mkdir()
         self.manifiesto = self.base / "manifiesto.jsonl"
 
-    def mover(self) -> ResumenEjecucion:
+    def mover(self, operacion: ModoOperacion = ModoOperacion.MOVER) -> ResumenEjecucion:
         movimiento = Movimiento(
             origen=self.origen,
             destino=self.destino,
@@ -71,7 +71,9 @@ class _Base(unittest.TestCase):
             motivo=MOTIVO_ORGANIZAR,
             tamano=3,
         )
-        cfg = Configuracion(raiz=self.base, simulacion=False, procesos=1)
+        cfg = Configuracion(
+            raiz=self.base, simulacion=False, procesos=1, operacion=operacion
+        )
         return ejecutar_plan(Plan(movimientos=[movimiento]), cfg, self.manifiesto)
 
     def assert_movido(self, resumen: ResumenEjecucion) -> None:
@@ -105,6 +107,31 @@ class DestinoQueApareceAUltimaHora(_Base):
         with _otro_volumen():
             resumen = self.mover()
         self.assert_movido(resumen)
+
+
+class AlCopiar(_Base):
+    """`--copiar` tampoco pisa un destino que aparezca a ultima hora."""
+
+    def test_copia_y_conserva_el_original(self) -> None:
+        resumen = self.mover(ModoOperacion.COPIAR)
+        self.assertEqual((resumen.aplicados, resumen.fallidos), (1, 0), resumen.errores)
+        self.assertEqual(self.origen.read_bytes(), b"mio")
+        self.assertEqual(self.destino.read_bytes(), b"mio")
+        self.assertEqual(int(self.destino.stat().st_mtime), _FECHA)
+
+    def test_no_pisa(self) -> None:
+        self.destino.write_bytes(b"ajeno")
+        with _carrera(self.destino):
+            resumen = self.mover(ModoOperacion.COPIAR)
+        self.assert_nada_pisado(resumen)
+
+    def test_una_copia_a_medias_se_limpia_y_el_origen_queda(self) -> None:
+        fallo = OSError(errno.ENOSPC, "disco lleno")
+        with mock.patch.object(ejecutor.shutil, "copy2", side_effect=fallo):
+            resumen = self.mover(ModoOperacion.COPIAR)
+        self.assertEqual((resumen.aplicados, resumen.fallidos), (0, 1), resumen.errores)
+        self.assertEqual(self.origen.read_bytes(), b"mio")
+        self.assertFalse(os.path.lexists(self.destino))
 
 
 class ReversionConOrigenReocupado(_Base):

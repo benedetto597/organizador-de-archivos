@@ -61,7 +61,7 @@ flowchart LR
 ## Safety and performance
 
 - **Zero deletions and non-overwrite checks:** duplicates are quarantined under `BORRAR`, name collisions get `~N` suffixes, targets are verified free before every move, and failed mid-flight copies clean up partial destination files.
-- **Platforms:** developed and measured on Windows; CI runs on both Windows and Linux. Moves and `--deshacer` never replace an existing target: on the same volume, Windows uses `os.rename`, while Linux/macOS use hard link + unlink and fall back where hard links are unavailable (such as FAT/exFAT) to `renameat2(RENAME_NOREPLACE)` / `renamex_np(RENAME_EXCL)` or an exclusive-create copy followed by deleting the source (slower); cross-volume moves use that exclusive-create copy on every platform. Copy mode (`--copiar`) still relies on a pre-copy existence check. System-folder protection checks Windows directory names as before, and on Linux/macOS also rejects `/` and root-anchored system directories (`/bin`, `/boot`, `/dev`, `/etc`, `/lib`, `/lib32`, `/lib64`, `/libx32`, `/opt`, `/proc`, `/run`, `/sbin`, `/snap`, `/sys`, `/usr`, `/var`, plus `/Applications`, `/Library`, `/System`, `/private/etc`, `/private/var` on macOS) with user-data exceptions such as `/var/home`, `/var/tmp`, `/run/media`, `/run/user`, and `/System/Volumes/Data/Users`; because matching is anchored at `/`, a user folder merely named `etc` or `usr` is not affected.
+- **Platforms:** developed and measured on Windows; CI runs on both Windows and Linux. Moves and `--deshacer` never replace an existing target: on the same volume, Windows uses `os.rename`, while Linux/macOS use hard link + unlink and fall back where hard links are unavailable (such as FAT/exFAT) to `renameat2(RENAME_NOREPLACE)` / `renamex_np(RENAME_EXCL)` or an exclusive-create copy followed by deleting the source (slower); cross-volume moves use that exclusive-create copy on every platform. Copy mode (`--copiar`) never replaces one either: it reserves the target with an exclusive create before copying. System-folder protection checks Windows directory names as before, and on Linux/macOS also rejects `/` and root-anchored system directories (`/bin`, `/boot`, `/dev`, `/etc`, `/lib`, `/lib32`, `/lib64`, `/libx32`, `/opt`, `/proc`, `/run`, `/sbin`, `/snap`, `/sys`, `/usr`, `/var`, plus `/Applications`, `/Library`, `/System`, `/private/etc`, `/private/var` on macOS) with user-data exceptions such as `/var/home`, `/var/tmp`, `/run/media`, `/run/user`, and `/System/Volumes/Data/Users`; because matching is anchored at `/`, a user folder merely named `etc` or `usr` is not affected.
 - **Measured on a real archive** (57,701 files / 280 GB on a 1 TB USB HDD; data private): single-open parallel analysis cut 5,000 cached files from **550 s → 11.9 s**, and oversubscribing workers (`min(16, cores * 2)` vs 7 on 8 cores) cut cold-file cost from **62.8 ms → 31.2 ms** per file.
 
 See [docs/usage.md](docs/usage.md) for the full CLI option table, classification rules, security guarantees, benchmarks, and Python library API.
@@ -190,7 +190,7 @@ Real run of `python organizar.py <tmp>\mediaorg-demo --modo todo --procesos 2` o
 python -m unittest discover -s tests -t . -v
 ```
 
-Runs **247 tests** (`unittest` + docstring doctests, zero external test dependencies) covering filename patterns, ISO-BMFF parsing with trailing `moov`, path traversal and Windows hybrid-path sanitization, transitive union-find deduplication, non-overwrite checks, worker pool recovery, and end-to-end organize + rollback runs. [tests/test_seguridad.py](tests/test_seguridad.py) adds regression tests for CSV formula injection, untrusted manifests, and malformed files.
+Runs **250 tests** (`unittest` + docstring doctests, zero external test dependencies) covering filename patterns, ISO-BMFF parsing with trailing `moov`, path traversal and Windows hybrid-path sanitization, transitive union-find deduplication, non-overwrite checks, worker pool recovery, and end-to-end organize + rollback runs. [tests/test_seguridad.py](tests/test_seguridad.py) adds regression tests for CSV formula injection, untrusted manifests, and malformed files.
 
 ## Project structure
 
@@ -216,7 +216,7 @@ mediaorg/
   reportes.py              Formula-safe CSV plan, JSON summary, console report
   rutas_seguras.py         Sanitization, \\?\ long paths, collisions, containment
   paralelo.py              Process pool with crash-safe serial fallback
-tests/                     247 unittest + doctest + security regression tests
+tests/                     250 unittest + doctest + security regression tests
 docs/usage.md              Full CLI options, rules, safety model, and benchmarks
 .github/
   workflows/tests.yml      CI matrix (Windows & Linux, Python 3.10 / 3.13 / 3.14 + Pillow 10.0)
