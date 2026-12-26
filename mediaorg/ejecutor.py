@@ -4,9 +4,15 @@ Garantias:
 
 * **Nada se borra.** Los duplicados se mueven a `BORRAR`; la decision de
   eliminarlos queda en manos de la persona.
-* **Nada se sobreescribe.** Antes de cada movimiento se verifica que el
-  destino no exista. En Windows `os.rename` falla si el destino existe, lo que
-  da la garantia a nivel de sistema operativo.
+* **Nada se sobreescribe.** Antes de cada operacion se verifica que el destino
+  no exista. En movimientos y reversiones (`--deshacer`), la garantia es
+  ademas a nivel de sistema operativo: en Windows `os.rename` falla si el
+  destino existe; en POSIX se usa enlace duro + borrado del origen, con
+  respaldo en `renameat2(RENAME_NOREPLACE)` / `renamex_np(RENAME_EXCL)` donde
+  no hay enlaces duros (FAT/exFAT) o copia con creacion exclusiva (`"xb"`),
+  verificacion de tamano y borrado del origen; entre volumenes se usa esa
+  copia exclusiva en todas las plataformas. El modo copia (`--copiar`) sigue
+  dependiendo de la comprobacion previa de existencia.
 * **Todo queda registrado.** Cada operacion se anota en un manifiesto JSONL
   con vaciado inmediato, de modo que una interrupcion abrupta deja igualmente
   un registro completo de lo ya hecho y `--deshacer` puede revertirlo.
@@ -14,10 +20,13 @@ Garantias:
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import json
 import logging
 import os
 import shutil
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -46,6 +55,11 @@ VERSION_MANIFIESTO: Final = 1
 
 _TIPO_ENCABEZADO: Final = "encabezado"
 _TIPO_OPERACION: Final = "operacion"
+
+_ES_WINDOWS = os.name == "nt"
+_AT_FDCWD: Final = -100
+_RENAME_NOREPLACE: Final = 1
+_RENAME_EXCL: Final = 0x4
 
 
 @dataclass(slots=True)
@@ -138,6 +152,94 @@ def _aplicar_uno(
         _anotar(diario, movimiento, cfg.operacion)
 
 
+def _renombrar_sin_reemplazar(origen_os: str, destino_os: str) -> bool:
+    """Renombrado atomico nativo que no reemplaza si el destino existe.
+
+    En Linux usa `renameat2(RENAME_NOREPLACE)` y en macOS
+    `renamex_np(RENAME_EXCL)`. Devuelve True si renombro, False si no aplica o
+    el sistema de archivos no lo soporta, y lanza FileExistsError si errno es
+    EEXIST.
+    """
+    es_linux = sys.platform.startswith("linux")
+    es_macos = sys.platform == "darwin"
+    if not (es_linux or es_macos):
+        return False
+
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+    except OSError:
+        return False
+
+    src = os.fsencode(origen_os)
+    dst = os.fsencode(destino_os)
+    if es_linux:
+        funcion = getattr(libc, "renameat2", None)
+        if funcion is None:
+            return False
+        funcion.argtypes = (
+            ctypes.c_int,
+            ctypes.c_char_p,
+            ctypes.c_int,
+            ctypes.c_char_p,
+            ctypes.c_uint,
+        )
+        funcion.restype = ctypes.c_int
+        ctypes.set_errno(0)
+        resultado = funcion(_AT_FDCWD, src, _AT_FDCWD, dst, _RENAME_NOREPLACE)
+    else:
+        funcion = getattr(libc, "renamex_np", None)
+        if funcion is None:
+            return False
+        funcion.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+        funcion.restype = ctypes.c_int
+        ctypes.set_errno(0)
+        resultado = funcion(src, dst, _RENAME_EXCL)
+
+    if resultado == 0:
+        return True
+    codigo = ctypes.get_errno()
+    if codigo == errno.EEXIST:
+        raise FileExistsError(codigo, os.strerror(codigo), destino_os)
+    return False
+
+
+def _quitar_origen(origen_os: str, destino_os: str) -> None:
+    """Elimina el origen tras crear el destino; retira el destino si falla."""
+    try:
+        os.unlink(origen_os)
+    except FileNotFoundError:
+        return
+    except OSError:
+        try:
+            os.unlink(destino_os)
+        except OSError as limpieza:  # pragma: no cover - defensivo
+            _log.warning("No se pudo retirar el destino %s: %s", destino_os, limpieza)
+        raise
+
+
+def _mover_copiando(origen_os: str, destino_os: str) -> None:
+    """Mueve creando el destino en modo exclusivo, verificando y borrando el origen."""
+    if os.path.islink(origen_os):
+        os.symlink(os.readlink(origen_os), destino_os)
+        _quitar_origen(origen_os, destino_os)
+        return
+
+    src = open(origen_os, "rb")
+    try:
+        dst = open(destino_os, "xb")
+    except BaseException:
+        src.close()
+        raise
+
+    with _limpiar_si_falla(destino_os):
+        with src, dst:
+            shutil.copyfileobj(src, dst)
+        shutil.copystat(origen_os, destino_os)
+        if os.stat(origen_os).st_size != os.stat(destino_os).st_size:
+            raise ErrorDeEjecucion("la copia quedo con tamano distinto al original")
+    _quitar_origen(origen_os, destino_os)
+
+
 def _mover(origen: Path, destino: Path) -> None:
     """Mueve un archivo sin sobreescribir jamas el destino."""
     origen_os = ruta_del_sistema(origen)
@@ -145,15 +247,32 @@ def _mover(origen: Path, destino: Path) -> None:
     if os.path.lexists(destino_os):
         raise ErrorDeEjecucion("el destino ya existe")
     if mismo_volumen(origen, destino):
-        # `os.rename` en Windows falla si el destino existe: es la operacion
-        # segura. En el mismo volumen es un cambio de entrada de directorio,
-        # instantaneo sea el archivo de 2 KB o de 2 GB.
-        os.rename(origen_os, destino_os)
-        return
-    # Entre volumenes `shutil.move` es copiar y borrar, asi que puede dejar un
-    # destino a medias si el disco se llena o el USB se desconecta.
-    with _limpiar_si_falla(destino_os):
-        shutil.move(origen_os, destino_os)
+        if _ES_WINDOWS:
+            # `os.rename` en Windows falla si el destino existe: es la operacion
+            # segura. En el mismo volumen es un cambio de entrada de directorio,
+            # instantaneo sea el archivo de 2 KB o de 2 GB.
+            os.rename(origen_os, destino_os)
+            return
+        # En POSIX `os.rename` reemplazaria un destino que aparezca entre la
+        # comprobacion y el movimiento. Un enlace duro falla con FileExistsError
+        # si el destino existe, y al borrar el origen completa el movimiento.
+        enlazado = False
+        try:
+            if os.link in os.supports_follow_symlinks:
+                os.link(origen_os, destino_os, follow_symlinks=False)
+            else:
+                os.link(origen_os, destino_os)
+            enlazado = True
+        except FileExistsError:
+            raise
+        except (OSError, NotImplementedError):
+            pass
+        if enlazado:
+            _quitar_origen(origen_os, destino_os)
+            return
+        if _renombrar_sin_reemplazar(origen_os, destino_os):
+            return
+    _mover_copiando(origen_os, destino_os)
 
 
 def _copiar(origen: Path, destino: Path) -> None:
@@ -371,11 +490,8 @@ def _revertir_uno(registro: dict, simulacion: bool, resumen: ResumenEjecucion) -
 
     try:
         asegurar_directorio(origen.parent)
-        if mismo_volumen(destino, origen):
-            os.rename(destino_os, origen_os)
-        else:
-            shutil.move(destino_os, origen_os)
-    except OSError as exc:
+        _mover(destino, origen)
+    except (ErrorDeEjecucion, OSError) as exc:
         resumen.registrar_error(f"{destino} -> {origen}: {exc}")
         return
 

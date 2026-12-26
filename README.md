@@ -22,7 +22,7 @@ Sorting tens of thousands of mixed photos, videos, and downloads across external
 - **Two-stage deduplication with union-find:** filters by file size before 128-bit BLAKE2b byte hashing, then filters by `(width, height, mode, frames)` image signatures (plus optional JPEG 1/8 DCT `--prefiltro`) before 128-bit BLAKE2b pixel hashing; merges groups transitively and quarantines copies in `BORRAR/copia-exacta/` or `BORRAR/copia-pixel/`.
 - **4-tier date cascade:** EXIF tags → ISO-BMFF video boxes (`moov/mvhd`, `udta/©day`) and OOXML/OpenDocument/PDF metadata (pure stdlib) → filename patterns → earliest of `mtime`/`st_birthtime`, rejecting invalid dates (`< 1990`, future, or 10-digit gallery IDs).
 - **Magic-byte type verification & deterministic source rules:** reclassifies misnamed files (e.g., MP4 inside `.jpg`) and separates `Capturas`, `WhatsApp`, `Redes-Sociales`, `Editadas`, `Camara`, `Galeria`, `Descargas`, and `Otros` by priority.
-- **Project-root & system-folder protection:** refuses to run on OS/app directories (`Windows`, `Program Files`, `AppData`, `$RECYCLE.BIN`, system drive root) and stops at ~40 project/unit markers (`.git`, `package.json`, `requirements.txt`, `pom.xml`, `__manifest__.py`, `unins000.exe`, etc.).
+- **Project-root & system-folder protection:** refuses to run on OS/app directories (`Windows`, `Program Files`, `AppData`, `$RECYCLE.BIN`, system drive root, and Linux/macOS system directories such as `/etc`, `/usr`, `/var`, `/System`) and stops at ~40 project/unit markers (`.git`, `package.json`, `requirements.txt`, `pom.xml`, `__manifest__.py`, `unins000.exe`, etc.).
 - **Reversible & hardened:** flushes every move immediately to a JSONL manifest (`--deshacer`), resolves name collisions with `~1` suffixes, neutralizes CSV spreadsheet formulas, rejects `..` / Windows hybrid paths, and uses `\\?\` for Windows long paths.
 
 ## Architecture
@@ -61,7 +61,7 @@ flowchart LR
 ## Safety and performance
 
 - **Zero deletions and non-overwrite checks:** duplicates are quarantined under `BORRAR`, name collisions get `~N` suffixes, targets are verified free before every move, and failed mid-flight copies clean up partial destination files.
-- **Platforms:** developed and measured on Windows; CI runs on both Windows and Linux. On Windows, the no-overwrite guarantee at move time relies on `os.rename` failing if the target exists; on POSIX/Linux, it relies on a pre-move existence check (`os.rename` would replace a file created by another process between the check and the move). System-folder protection recognizes Windows directory names; Linux system directories such as `/etc` or `/usr` are not detected.
+- **Platforms:** developed and measured on Windows; CI runs on both Windows and Linux. Moves and `--deshacer` never replace an existing target: on the same volume, Windows uses `os.rename`, while Linux/macOS use hard link + unlink and fall back where hard links are unavailable (such as FAT/exFAT) to `renameat2(RENAME_NOREPLACE)` / `renamex_np(RENAME_EXCL)` or an exclusive-create copy followed by deleting the source (slower); cross-volume moves use that exclusive-create copy on every platform. Copy mode (`--copiar`) still relies on a pre-copy existence check. System-folder protection checks Windows directory names as before, and on Linux/macOS also rejects `/` and root-anchored system directories (`/bin`, `/boot`, `/dev`, `/etc`, `/lib`, `/lib32`, `/lib64`, `/libx32`, `/opt`, `/proc`, `/run`, `/sbin`, `/snap`, `/sys`, `/usr`, `/var`, plus `/Applications`, `/Library`, `/System`, `/private/etc`, `/private/var` on macOS) with user-data exceptions such as `/var/home`, `/var/tmp`, `/run/media`, `/run/user`, and `/System/Volumes/Data/Users`; because matching is anchored at `/`, a user folder merely named `etc` or `usr` is not affected.
 - **Measured on a real archive** (57,701 files / 280 GB on a 1 TB USB HDD; data private): single-open parallel analysis cut 5,000 cached files from **550 s → 11.9 s**, and oversubscribing workers (`min(16, cores * 2)` vs 7 on 8 cores) cut cold-file cost from **62.8 ms → 31.2 ms** per file.
 
 See [docs/usage.md](docs/usage.md) for the full CLI option table, classification rules, security guarantees, benchmarks, and Python library API.
@@ -190,7 +190,7 @@ Real run of `python organizar.py <tmp>\mediaorg-demo --modo todo --procesos 2` o
 python -m unittest discover -s tests -t . -v
 ```
 
-Runs **214 tests** (`unittest` + docstring doctests, zero external test dependencies) covering filename patterns, ISO-BMFF parsing with trailing `moov`, path traversal and Windows hybrid-path sanitization, transitive union-find deduplication, non-overwrite checks, worker pool recovery, and end-to-end organize + rollback runs. [tests/test_seguridad.py](tests/test_seguridad.py) adds regression tests for CSV formula injection, untrusted manifests, and malformed files.
+Runs **247 tests** (`unittest` + docstring doctests, zero external test dependencies) covering filename patterns, ISO-BMFF parsing with trailing `moov`, path traversal and Windows hybrid-path sanitization, transitive union-find deduplication, non-overwrite checks, worker pool recovery, and end-to-end organize + rollback runs. [tests/test_seguridad.py](tests/test_seguridad.py) adds regression tests for CSV formula injection, untrusted manifests, and malformed files.
 
 ## Project structure
 
@@ -216,7 +216,7 @@ mediaorg/
   reportes.py              Formula-safe CSV plan, JSON summary, console report
   rutas_seguras.py         Sanitization, \\?\ long paths, collisions, containment
   paralelo.py              Process pool with crash-safe serial fallback
-tests/                     214 unittest + doctest + security regression tests
+tests/                     247 unittest + doctest + security regression tests
 docs/usage.md              Full CLI options, rules, safety model, and benchmarks
 .github/
   workflows/tests.yml      CI matrix (Windows & Linux, Python 3.10 / 3.13 / 3.14 + Pillow 10.0)
