@@ -8,7 +8,10 @@ Complete CLI reference, classification rules, safety guarantees, benchmark data,
 
 ## CLI options
 
-Entry points: `python organizar.py [PATH] [OPTIONS]` or `python -m mediaorg [PATH] [OPTIONS]`.
+Entry points:
+- `organizar [PATH] [OPTIONS]` (when installed via `pipx` or `pip install`)
+- `python organizar.py [PATH] [OPTIONS]` (from a local clone without installing)
+- `python -m mediaorg [PATH] [OPTIONS]` (Python module invocation)
 
 | Option | Default | Description |
 |---|---|---|
@@ -60,27 +63,27 @@ The tool **never moves files by default**. On large external drives, hashing ten
 
 ```bash
 # 1. Dry run: scans, hashes, writes _ORGANIZADOR/plan-YYYYMMDD-HHMMSS.csv
-python organizar.py "D:\Photos"
+organizar "D:\Photos"
 
 # 2. Review the CSV in Excel or any editor (semicolon-delimited, UTF-8 with BOM)
 
 # 3. Apply the reviewed plan without re-hashing
-python organizar.py "D:\Photos" --aplicar-plan "D:\Photos\_ORGANIZADOR\plan-20260813-120000.csv" --ejecutar
+organizar "D:\Photos" --aplicar-plan "D:\Photos\_ORGANIZADOR\plan-20260813-120000.csv" --ejecutar
 ```
 
 Or compute and apply in a single pass, or copy to another drive:
 
 ```bash
-python organizar.py "D:\Photos" --ejecutar
-python organizar.py "D:\Photos" --destino "E:\Organized" --copiar --ejecutar
+organizar "D:\Photos" --ejecutar
+organizar "D:\Photos" --destino "E:\Organized" --copiar --ejecutar
 ```
 
 ### Organizing general folders (`archivos` and `todo`)
 
 ```bash
-python organizar.py "C:\Users\<user>\Downloads" --modo archivos
-python organizar.py "D:\Courses" --modo todo
-python organizar.py "D:\Work" --modo archivos --profundidad 2
+organizar "C:\Users\<user>\Downloads" --modo archivos
+organizar "D:\Courses" --modo todo
+organizar "D:\Work" --modo archivos --profundidad 2
 ```
 
 Sample output layout in `media` mode:
@@ -127,10 +130,10 @@ Duplicate extensions in the taxonomy raise `ValueError` at import time. Real amb
 
 ```bash
 # Preview what would be reverted
-python organizar.py "D:\Photos" --deshacer "D:\Photos\_ORGANIZADOR\manifiesto-20260813-120000.jsonl"
+organizar "D:\Photos" --deshacer "D:\Photos\_ORGANIZADOR\manifiesto-20260813-120000.jsonl"
 
 # Apply rollback
-python organizar.py "D:\Photos" --deshacer "D:\Photos\_ORGANIZADOR\manifiesto-20260813-120000.jsonl" --ejecutar
+organizar "D:\Photos" --deshacer "D:\Photos\_ORGANIZADOR\manifiesto-20260813-120000.jsonl" --ejecutar
 ```
 
 Rollback replays recorded operations in reverse order and removes emptied directories. Files that were manually moved afterward are safely skipped instead of aborting the rollback.
@@ -211,7 +214,7 @@ Stages 2 and 4 merge groups via **union-find** with path compression, ensuring t
 
 | Protection | Behavior |
 |---|---|
-| **System folders** | Refuses the run if any path component matches `Windows`, `Program Files`, `ProgramData`, `AppData` (except the OS temp dir), `$RECYCLE.BIN`, `System Volume Information`, `found.00x`, `Recovery`, `System32`, etc., or the system drive root. |
+| **System folders** | Refuses the run if any path component matches Windows system/app names (`Windows`, `Program Files`, `ProgramData`, `AppData` except the OS temp dir, `$RECYCLE.BIN`, `System Volume Information`, `found.00x`, `Recovery`, `System32`, etc.) or the Windows system drive root. On Linux/macOS, also rejects `/` and root-anchored system directories (`/bin`, `/boot`, `/dev`, `/etc`, `/lib`, `/lib32`, `/lib64`, `/libx32`, `/opt`, `/proc`, `/run`, `/sbin`, `/snap`, `/sys`, `/usr`, `/var`, plus `/Applications`, `/Library`, `/System`, `/private/etc`, `/private/var` on macOS, case-insensitive on macOS), with user-data exceptions (`/var/tmp`, `/var/home`, `/var/mnt`, `/var/media`, `/run/media`, `/run/user`, `/usr/home`; on macOS also `/private/var/tmp` and `/System/Volumes/Data/Users`) and an OS temp dir strictly inside a protected zone. Because matching is anchored at `/`, user folders merely named `etc` or `usr` are not affected. |
 | **Non-traversable folders** | Never descends into `.git`, `node_modules`, `site-packages`, `.venv`, `__pycache__`, `.gradle`, `.idea`, `.next`, etc., even when scanning a parent folder. |
 | **Project roots** | Recognizes ~40 unit markers (`.git`, `package.json`, `requirements.txt`, `pyproject.toml`, `pom.xml`, `__manifest__.py`, `unins000.exe`, `*.sln`, `*.csproj`, etc.). Subfolders with any marker are reported and left untouched. |
 | **Strong vs. weak markers** | Rejecting the *start* folder uses only **strong** markers (so a photo folder with a stray `.gitignore` is not falsely blocked), while skipping subfolders uses the full marker set. Unscanned depth-limited folders are inspected one level deeper to catch unzipped modules like `download/real_module/__manifest__.py`. |
@@ -221,8 +224,8 @@ Stages 2 and 4 merge groups via **union-find** with path compression, ensuring t
 
 ### Operational & security guarantees
 
-- **Never deletes:** duplicates go to `BORRAR/copia-exacta/` or `BORRAR/copia-pixel/`; the codebase has no file-deletion call for user files (only cleanup of a partial destination if a cross-volume copy fails mid-flight).
-- **Never overwrites:** checks target availability before moving, relies on OS-level non-overwrite semantics (`os.rename` on Windows), and resolves name collisions with `~1`, `~2`, … suffixes.
+- **Never deletes:** duplicates go to `BORRAR/copia-exacta/` or `BORRAR/copia-pixel/` rather than being deleted; user files are never deleted except when completing a move (removing the source only after hard-linking or after an exclusive-create copy is written and size-verified, or cleaning up a newly created destination if a copy or move fails mid-flight).
+- **Non-overwrite behavior (platform note):** resolves name collisions with `~1`, `~2`, … suffixes and checks that the target does not exist before every operation. Developed and measured on Windows (CI runs on Windows and Linux). Moves and `--deshacer` never replace an existing target: on the same volume, Windows uses `os.rename`, while Linux/macOS use hard link + unlink and fall back where hard links are unavailable (such as FAT/exFAT) to `renameat2(RENAME_NOREPLACE)` / `renamex_np(RENAME_EXCL)` or an exclusive-create copy followed by deleting the source (slower); cross-volume moves use that exclusive-create copy on every platform. Copy mode (`--copiar`) still relies on a pre-copy existence check.
 - **Strict path containment:** metadata-derived folder names are sanitized against separators, forbidden characters, and Windows reserved device names; any path containing `..` or Windows hybrid forms (`C:notes.txt`, `\Windows\x`) is rejected outright.
 - **Untrusted CSV & manifest validation:** `--aplicar-plan` and `--deshacer` validate every normalized source/destination against the declared root and output tree; manifests require a versioned header.
 - **CSV formula neutralization:** filenames starting with `=`, `+`, `-`, `@`, `\t`, or `\r` are prefixed with `'` when written to CSV so Excel cannot execute formulas, and stripped back cleanly when read by `--aplicar-plan`.

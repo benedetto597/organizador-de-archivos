@@ -11,6 +11,11 @@ __pycache__/
 venv/
 env/
 
+# Empaquetado
+build/
+dist/
+*.egg-info/
+
 # Salida que genera la propia herramienta al correr
 _ORGANIZADOR/
 plan-*.csv

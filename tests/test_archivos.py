@@ -528,7 +528,10 @@ class ArbolDeArchivos(unittest.TestCase):
         informe = organizar(self._cfg(raiz=self.base / "otro"))
         destino = informe.plan.movimientos[0].destino.relative_to(self.base / "otro").parts
         self.assertNotEqual(destino[2], "1980")
-        self.assertGreaterEqual(int(destino[2]), 1990)
+        if hasattr(raro.stat(), "st_birthtime"):
+            self.assertGreaterEqual(int(destino[2]), 1990)
+        else:
+            self.assertEqual(destino[2], CARPETA_SIN_FECHA)
 
     def test_sin_fecha_alguna_va_a_la_carpeta_sin_fecha(self) -> None:
         """Cuando la cascada completa falla, el archivo no recibe fecha inventada."""

@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "organizador-de-archivos"
+dynamic = ["version"]
+description = "Sort media and general files into deterministic folders and quarantine duplicates without deleting files."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    {name = "Edgar Benedetto"},
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Graphics",
+    "Topic :: System :: Archiving",
+    "Topic :: Utilities",
+]
+dependencies = [
+    "Pillow>=10.0,<14",
+]
+
+[project.urls]
+Repository = "https://github.com/benedetto597/organizador-de-archivos"
+
+[project.scripts]
+organizar = "mediaorg.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "mediaorg.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["mediaorg*"]

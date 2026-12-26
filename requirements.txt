@@ -7,14 +7,8 @@
 # Pillow - decodificacion de imagenes, lectura de EXIF y de dimensiones.
 # Licencia MIT-CMU (permisiva, gratuita). Es la unica dependencia obligatoria:
 # fechas de video, hashing, paralelismo y CLI usan solo la biblioteca estandar.
-Pillow>=10.0.0
+Pillow>=10.0.0,<14
 
-# ---------------------------------------------------------------------------
-# Opcionales. Descomentar solo si el acervo lo requiere.
-# ---------------------------------------------------------------------------
-
-# Soporte HEIC/HEIF (fotos de iPhone). Licencia Apache-2.0 / LGPL de libheif.
-# pillow-heif>=0.16.0
-
-# Soporte para RAW de camaras (CR2, NEF, ARW...). Licencia MIT.
-# rawpy>=0.21.0
+# Nota: HEIC/HEIF (pillow-heif) y RAW de camara (rawpy) no estan integrados en
+# mediaorg todavia; esos archivos se clasifican por extension, firma binaria y
+# hash de bytes, sin decodificacion de pixeles.

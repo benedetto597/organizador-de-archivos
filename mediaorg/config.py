@@ -7,10 +7,11 @@ ningun modulo puede mutar el comportamiento global a mitad de la corrida.
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .errores import ConfiguracionInvalida
 
@@ -221,6 +222,64 @@ class ModoContenido(str, Enum):
 #: una imagen decodificada en RAM al mismo tiempo.
 TOPE_PROCESOS = 16
 
+_ZONAS_SISTEMA_POSIX: tuple[PurePosixPath, ...] = tuple(
+    PurePosixPath(p)
+    for p in (
+        "/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/libx32",
+        "/opt", "/proc", "/run", "/sbin", "/snap", "/sys", "/usr", "/var",
+    )
+)
+
+_ZONAS_SISTEMA_MACOS: tuple[PurePosixPath, ...] = tuple(
+    PurePosixPath(p)
+    for p in ("/Applications", "/Library", "/System", "/private/etc", "/private/var")
+)
+
+_EXCEPCIONES_SISTEMA_POSIX: tuple[PurePosixPath, ...] = tuple(
+    PurePosixPath(p)
+    for p in (
+        "/var/tmp", "/var/home", "/var/mnt", "/var/media",
+        "/run/media", "/run/user", "/usr/home",
+    )
+)
+
+_EXCEPCIONES_SISTEMA_MACOS: tuple[PurePosixPath, ...] = tuple(
+    PurePosixPath(p)
+    for p in ("/private/var/tmp", "/System/Volumes/Data/Users")
+)
+
+
+def _zona_de_sistema_posix(
+    ruta: PurePosixPath,
+    temporal: PurePosixPath | None,
+    *,
+    macos: bool,
+) -> str | None:
+    """Devuelve la zona de sistema POSIX que contiene `ruta`, o None."""
+    def plegar(r: PurePosixPath) -> PurePosixPath:
+        return PurePosixPath(str(r).casefold()) if macos else r
+
+    objetivo = plegar(ruta)
+    if objetivo == PurePosixPath("/"):
+        return "/"
+
+    zonas = _ZONAS_SISTEMA_POSIX + (_ZONAS_SISTEMA_MACOS if macos else ())
+    zona = next((z for z in zonas if objetivo.is_relative_to(plegar(z))), None)
+    if zona is None:
+        return None
+
+    excepciones = _EXCEPCIONES_SISTEMA_POSIX + (_EXCEPCIONES_SISTEMA_MACOS if macos else ())
+    if any(objetivo.is_relative_to(plegar(e)) for e in excepciones):
+        return None
+
+    if temporal is not None and ".." not in temporal.parts:
+        temp = plegar(temporal)
+        zona_p = plegar(zona)
+        if temp != zona_p and temp.is_relative_to(zona_p) and objetivo.is_relative_to(temp):
+            return None
+
+    return str(zona)
+
 
 def _rechazar_ruta_de_sistema(raiz: Path) -> None:
     """Impide operar sobre carpetas del sistema o de aplicaciones instaladas.
@@ -258,6 +317,29 @@ def _rechazar_ruta_de_sistema(raiz: Path) -> None:
             f"No se organiza la raiz del disco del sistema ({raiz}). "
             "Indica una carpeta concreta, por ejemplo la de Descargas."
         )
+    if os.name != "nt":
+        try:
+            temporal_posix: PurePosixPath | None = PurePosixPath(
+                Path(tempfile.gettempdir()).resolve().as_posix()
+            )
+        except OSError:  # pragma: no cover - defensivo
+            temporal_posix = None
+        zona = _zona_de_sistema_posix(
+            PurePosixPath(raiz.as_posix()),
+            temporal_posix,
+            macos=sys.platform == "darwin",
+        )
+        if zona is not None:
+            if zona == "/":
+                raise ConfiguracionInvalida(
+                    f"No se organiza la raiz del sistema ({raiz}). "
+                    "Indica una carpeta concreta, por ejemplo la de Descargas."
+                )
+            raise ConfiguracionInvalida(
+                f"Ruta protegida, el organizador no opera ahi: {raiz} "
+                f"(dentro de {zona!r}). "
+                "Reorganizar carpetas de sistema o de programas instalados los rompe."
+            )
 
 
 def _rechazar_raiz_que_es_unidad(raiz: Path) -> None:

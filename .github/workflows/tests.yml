@@ -1,0 +1,68 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python-version: ["3.10", "3.13", "3.14"]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package
+        run: python -m pip install .
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: Check organizar entry point
+        run: organizar --version
+
+      - name: Check organizar.py entry point
+        run: python organizar.py --version
+
+      - name: Check module entry point
+        run: python -m mediaorg --version
+
+      - name: Run smoke test
+        run: python .github/scripts/humo.py organizar
+
+  minimos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - name: Install minimum Pillow
+        run: python -m pip install "Pillow==10.0.*"
+
+      - name: Install package
+        run: python -m pip install .
+
+      - name: Verify Pillow version
+        run: python -c "import PIL; print('Pillow', PIL.__version__); assert PIL.__version__.startswith('10.0.')"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -t . -v
